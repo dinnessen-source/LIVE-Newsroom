@@ -32,7 +32,11 @@ jobs:
       - name: Android SDK
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          SDKMANAGER=$(command -v sdkmanager)
+          mkdir -p "$ANDROID_HOME/tools/bin"
+          ln -sf "$SDKMANAGER" "$ANDROID_HOME/tools/bin/sdkmanager"
           sed -i "/^\[app\]/a android.sdk_path = $ANDROID_HOME" buildozer.spec
+          test -x "$ANDROID_HOME/tools/bin/sdkmanager"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aidl"
 
       - name: Build APK
