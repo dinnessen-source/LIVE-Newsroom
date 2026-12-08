@@ -11,7 +11,7 @@ fullscreen = 1
 icon.filename = %(source.dir)s/icon.png
 android.permissions = INTERNET,WAKE_LOCK
 android.api = 35
-android.minapi = 23
+android.minapi = 26
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
 [buildozer]
