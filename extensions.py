@@ -28,37 +28,39 @@ class Extended:
         for k,share,days,interval in [('li',15,30,15),('ig',10,30,15),('mk',10,90,60),('wr',15,30,30)]:
             defaults.update({k+'_enabled':True,k+'_ticker':True,k+'_share':share,k+'_days':days,k+'_interval':interval})
         for k,v in defaults.items(): self.prefs.setdefault(k,v)
-        self.extra={k:[] for k in GROUPS}; self.due={k:0 for k in GROUPS}; self.running=set(); self.status={}; self.server=None; self.web_state={}; self.weather_data={}; self.weather_due=time.time()+600; self.weather_popup=None; self.photo_due=0; self.photo_index=0; self.qr_data=''; self.counts={k:0 for k in ['news',*GROUPS]}
+        self.extra={k:[] for k in GROUPS}; self.due={k:time.time()+v for k,v in {"wr":10,"li":15,"mk":25,"ig":40}.items()}; self.running=set(); self.status={}; self.server=None; self.web_state={}; self.weather_data={}; self.weather_due=time.time()+600; self.weather_popup=None; self.photo_due=0; self.photo_index=0; self.qr_data=''; self.counts={k:0 for k in ['news',*GROUPS]}
         for k in GROUPS:
             try:self.extra[k]=json.loads((Path(self.user_data_dir)/(k+'.json')).read_text())
             except Exception:pass
         Clock.schedule_interval(self.refresh_special,5)
     def add_extended_widgets(self):
         self.qr_image=Image(size_hint=(None,None),size=(dp(76),dp(76)))
-        self.story.add_widget(self.qr_image,index=1)
+        self.scroll.parent.remove_widget(self.scroll)
+        self.right=BoxLayout(orientation='vertical',spacing=dp(3)); self.right.add_widget(self.scroll); footer=BoxLayout(size_hint_y=None,height=dp(65)); footer.add_widget(Label()); footer.add_widget(self.qr_image); self.right.add_widget(footer); self.right.add_widget(self.nextlabel); self.body.add_widget(self.right)
         self.brand.text='[b]'+self.prefs['brand']+'[/b]'
     def layout(self,*_):
         landscape=Window.width>Window.height; h=Window.height/dp(1); w=Window.width/dp(1)
         self.body.orientation='horizontal' if landscape else 'vertical'
-        self.photo.size_hint=(.43,1) if landscape else (1,.39)
-        self.scroll.size_hint=(.57,1) if landscape else (1,.61)
-        self.header.height=dp(30 if landscape else 36); self.weather.height=dp(20); self.meta.height=dp(20); self.nextlabel.height=dp(24); self.tickerbox.height=dp(30)
+        self.photo.size_hint=(.60,1) if landscape else (1,.43)
+        self.right.size_hint=(.40,1) if landscape else (1,.57)
+        self.header.height=dp(30 if landscape else 36); self.meta.height=dp(20); self.nextlabel.height=dp(24); self.tickerbox.height=dp(30)
         self.rootbox.padding=dp(8); self.rootbox.spacing=dp(3); self.story.spacing=dp(4)
         self.brand.font_size=sp(min(20,max(12,w*.044))); self.clock.font_size=sp(14)
-        self.head.font_size=sp(max(14,min(24,h*.055 if landscape else w*.052))); self.desc.font_size=sp(max(12,min(18,h*.043 if landscape else w*.043)))
-        self.nextlabel.font_size=sp(12); self.nextlabel.text_size=(Window.width-dp(16),None); self.ticker.font_size=sp(15)
+        self.head.font_size=sp(max(12,min(22,h*.044 if landscape else w*.046))*self.prefs["font_scale"]/100); self.desc.font_size=sp(max(10,min(16,h*.032 if landscape else w*.035))*self.prefs["font_scale"]/100); self.weather.font_size=sp(11); self.meta.halign="left"; self.meta.text_size=(Window.width-dp(16),None)
+        self.nextlabel.font_size=sp(12); self.nextlabel.text_size=(self.right.width,None); self.ticker.font_size=sp(15)
     def refresh_special(self,*_):
-        for k in GROUPS:
+        if self.running or self.busy or self.extras_busy:return
+        for k in sorted(GROUPS,key=lambda k:self.due[k]):
             if not self.prefs[k+'_enabled'] or k in self.running or time.time()<self.due[k]:continue
             self.running.add(k); self.due[k]=time.time()+60*self.prefs[k+'_interval']; prefs=dict(self.prefs)
-            threading.Thread(target=self.fetch_special,args=(k,prefs),daemon=True).start()
+            threading.Thread(target=self.fetch_special,args=(k,prefs),daemon=True).start(); break
     def fetch_special(self,k,p):
         rows=[]; messages=[]
         try:
             if k=='wr':rows=core.weighing_feed()[:10]
             elif k=='mk':
                 pairs=[tuple(x.strip() for x in line.split('|',1)) for line in p['mk_urls'].splitlines() if '|' in line]
-                with ThreadPoolExecutor(max_workers=4) as pool:
+                with ThreadPoolExecutor(max_workers=2) as pool:
                     for r,s in pool.map(lambda pair:core.markt_feed(*pair,p[k+'_days']),pairs):rows.extend(r); messages.append(s)
             else:
                 fn=core.linkedin_feed if k=='li' else core.instagram_feed
@@ -83,9 +85,10 @@ class Extended:
             eligible={k:v for k,v in pools.items() if v}; keys=list(eligible)
         if not keys:return
         k=random.choices(keys,weights=[max(1,weights.get(k,0)) for k in keys])[0]; a=min(eligible[k],key=lambda x:(self.seen.get(x['link'] or x['title'],0),-x['stamp']))
-        self.current=a; self.seen[a['link'] or a['title']]=now; self.deadline=now+self.prefs['seconds']; self.meta.text=a['source'] if a['source']==a['cat'] else a['source']+' / '+a['cat']; self.head.text=a['title']; self.desc.text=a['desc']; self.photo_index=0; self.photo_due=now+self.prefs['photo_seconds']; self.set_photo(a.get('pic','')); self.scroll.scroll_y=1
+        self.current=a; self.seen[a['link'] or a['title']]=now; self.deadline=now+self.prefs['seconds']; self.meta.text=a['source'] if a['source']==a['cat'] else a['source']+' / '+a['cat']; self.meta.text+='  •  '+str(max(0,int((now-a['stamp'])/60)))+' min geleden'; self.head.text=a['title']; self.desc.text=a['desc']; self.photo_index=0; self.photo_due=now+self.prefs['photo_seconds']; self.set_photo(a.get('pic','')); self.scroll.scroll_y=1
         self.nextlabel.text='Hierna: '+next((x['title'] for x in eligible[k] if x!=a),''); self.update_qr()
     def set_photo(self,url):
+        url=url or ''
         if url.startswith('file://'):from urllib.parse import unquote; url=unquote(url[7:])
         self.photo.source=url or ''
     def update_qr(self):
@@ -121,7 +124,7 @@ class Extended:
     def stop_web(self):
         if self.server:self.server.shutdown(); self.server.server_close(); self.server=None
     def settings(self):
-        outer=BoxLayout(orientation='vertical',spacing=dp(5)); tabs=Spinner(text='Algemeen',values=['Algemeen','Radio','LinkedIn','Instagram','Concurrenten','Weighing Review','Live streaming','Weer']); outer.add_widget(tabs); tabs.size_hint_y=None; tabs.height=dp(44)
+        outer=BoxLayout(orientation='vertical',spacing=dp(5)); tabs=Spinner(text='Algemeen',values=['Algemeen','Radio','LinkedIn','Instagram','Concurrenten','Weighing Review','Live streaming','Weer','Vormgeving','Logboek']); outer.add_widget(tabs); tabs.size_hint_y=None; tabs.height=dp(44)
         scroll=ScrollView(); outer.add_widget(scroll); panel=BoxLayout(orientation='vertical',size_hint_y=None,spacing=dp(6),padding=dp(8)); panel.bind(minimum_height=panel.setter('height')); scroll.add_widget(panel)
         def row(label,widget):
             r=BoxLayout(size_hint_y=None,height=dp(44)); r.add_widget(Label(text=label,font_size=sp(13))); r.add_widget(widget); panel.add_widget(r)
@@ -154,6 +157,14 @@ class Extended:
                 k=next(k for k,v in GROUPS.items() if v==tab); switch(k+'_enabled','Actief'); switch(k+'_ticker','Ticker'); choice(k+'_share','Aandeel (%)',[0,5,10,15,20,30,50,100]); choice(k+'_days','Ouderdom (dagen)',[7,14,30,60,90,180]); choice(k+'_interval','Verversen (min)',[5,15,30,60,120]);
                 if k!='wr':edit(k+'_urls')
                 button('Nu verversen',lambda *_:(self.due.__setitem__(k,0),self.refresh_special())); panel.add_widget(Label(text=self.status.get(k,'Nog geen resultaat')[:400],size_hint_y=None,height=dp(100),text_size=(Window.width*.8,None)))
+            elif tab=='Vormgeving':
+                switch('logo_enabled','Eigen logo'); choice('logo_size','Logo breedte',[60,80,100,120,150,180]); choice('font_scale','Tekstgrootte (%)',[75,85,100,115,130]); button('Kies SVG / PNG / JPG',lambda *_:self.choose_logo()); button('Fullscreen herstellen',self.immersive)
+            elif tab=='Logboek':
+                try: log=(Path(self.user_data_dir)/'newsroom.log').read_text()[-8000:]
+                except Exception:log='Nog geen logboek'
+                panel.add_widget(TextInput(text=log,readonly=True,size_hint_y=None,height=dp(350)))
+                from kivy.core.clipboard import Clipboard
+                button('Kopieer logboek',lambda *_:Clipboard.copy(log))
             elif tab=='Weer':switch('weather_screen','Automatisch weerscherm'); button('Toon weer',lambda *_:self.show_weather())
             else:
                 choice('web_port','Poort',[8080,8081,8888]); status=Label(text='Alleen vertrouwd wifi-netwerk; geen wachtwoord',size_hint_y=None,height=dp(70),text_size=(Window.width*.8,None)); panel.add_widget(status)
@@ -161,6 +172,6 @@ class Extended:
                     try:status.text=self.start_web()
                     except Exception as e:status.text=str(e)
                 button('Start / vernieuw IP',start); button('Stop webserver',lambda *_:(self.stop_web(),setattr(status,'text','Gestopt')))
-        tabs.bind(text=render); render(); popup=Popup(title='Instellingen V7.1',content=outer,size_hint=(.96,.96)); close=Button(text='Terug naar nieuws',size_hint_y=None,height=dp(44)); outer.add_widget(close)
-        def finish(*_):self.brand.text='[b]'+self.prefs['brand']+'[/b]'; self.update_qr(); popup.dismiss()
+        tabs.bind(text=render); render(); popup=Popup(title='Instellingen V7.2',content=outer,size_hint=(.96,.96)); close=Button(text='Terug naar nieuws',size_hint_y=None,height=dp(44)); outer.add_widget(close)
+        def finish(*_):self.brand.text='[b]'+self.prefs['brand']+'[/b]'; self.apply_logo(); self.layout(); self.update_qr(); popup.dismiss(); self.immersive()
         close.bind(on_release=finish); popup.open()
