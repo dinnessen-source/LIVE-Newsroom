@@ -24,28 +24,34 @@ from kivy.uix.relativelayout import RelativeLayout
 from kivy.utils import platform
 from news_core import FEEDS, RADIO_STATIONS, load_feed, WEER_URL, get, article_photo
 from radio import AndroidRadio
+from extensions import Extended
+from kivy.uix.stencilview import StencilView
+
+class Clipped(StencilView, RelativeLayout):
+    pass
 
 Window.clearcolor=(.063,.098,.137,1)
-class Newsroom(App):
+class Newsroom(Extended, App):
     def build(self):
         self.title='LIVE Newsroom'; self.items=[]; self.seen={}; self.current={}; self.busy=False; self.radio=None; self.wanted=False; self.retry_at=0; self.radio_since=0; self.taps=[]; self.finance=[]; self.ticker_index=0
         self.prefs={'station':'NPO Radio 1','volume':50,'seconds':20,'NOS':True,'NU.nl':True,'Omroep Brabant':True,'finance':True}
         self.path=Path(self.user_data_dir)/'settings.json'
         try: self.prefs.update(json.loads(self.path.read_text()))
         except Exception: pass
+        self.init_extended()
         self.rootbox=BoxLayout(orientation='vertical',padding=dp(12),spacing=dp(8))
-        header=BoxLayout(size_hint_y=None,height=dp(44))
-        header.add_widget(Label(text='[b]LIVE / NEWSROOM[/b]',markup=True,font_size=sp(21)))
+        header=self.header=BoxLayout(size_hint_y=None,height=dp(44))
+        self.brand=Label(text='[b]LIVE / NEWSROOM[/b]',markup=True,font_size=sp(21)); header.add_widget(self.brand)
         self.clock=Button(text='',size_hint_x=.32,background_color=(0,0,0,0)); self.clock.bind(on_release=self.tap); header.add_widget(self.clock); self.rootbox.add_widget(header)
         self.weather=Label(text='Breda | weer laden…',size_hint_y=None,height=dp(26)); self.rootbox.add_widget(self.weather)
         self.meta=Label(text='NIEUWS',color=(1,.25,.35,1),size_hint_y=None,height=dp(26)); self.rootbox.add_widget(self.meta)
         self.body=BoxLayout(spacing=dp(12)); self.photo=AsyncImage(fit_mode='contain'); self.body.add_widget(self.photo)
-        scroll=ScrollView(); self.story=BoxLayout(orientation='vertical',size_hint_y=None,spacing=dp(12)); self.story.bind(minimum_height=self.story.setter('height'))
+        scroll=self.scroll=ScrollView(); self.story=BoxLayout(orientation='vertical',size_hint_y=None,spacing=dp(12)); self.story.bind(minimum_height=self.story.setter('height'))
         self.head=self.label('Nieuws laden…',24); self.desc=self.label('',18); self.story.add_widget(self.head); self.story.add_widget(self.desc)
         link=Button(text='Lees origineel',size_hint_y=None,height=dp(42)); link.bind(on_release=self.open_link); self.story.add_widget(link); scroll.add_widget(self.story); self.body.add_widget(scroll); self.rootbox.add_widget(self.body)
         self.nextlabel=Label(text='',size_hint_y=None,height=dp(32),shorten=True,shorten_from='right'); self.rootbox.add_widget(self.nextlabel)
-        self.tickerbox=RelativeLayout(size_hint_y=None,height=dp(36)); self.ticker=Label(text='LAATSTE NIEUWS',size_hint=(None,1),color=(1,.35,.42,1)); self.ticker.bind(texture_size=lambda w,v:setattr(w,'width',v[0]+dp(20))); self.tickerbox.add_widget(self.ticker); self.rootbox.add_widget(self.tickerbox)
-        Window.bind(size=self.layout); self.layout(); self.deadline=0
+        self.tickerbox=Clipped(size_hint_y=None,height=dp(36)); self.ticker=Label(text='LAATSTE NIEUWS',size_hint=(None,1),color=(1,.35,.42,1)); self.ticker.bind(texture_size=lambda w,v:setattr(w,'width',v[0]+dp(20))); self.tickerbox.add_widget(self.ticker); self.rootbox.add_widget(self.tickerbox)
+        self.add_extended_widgets(); Window.bind(size=self.layout); self.layout(); self.deadline=0
         Clock.schedule_interval(self.tick,1); Clock.schedule_interval(self.refresh,60); Clock.schedule_interval(self.extras,300); Clock.schedule_interval(self.roll,12); Clock.schedule_once(self.refresh,0); Clock.schedule_once(self.extras,0)
         if platform=='android':
             from jnius import autoclass
@@ -56,7 +62,7 @@ class Newsroom(App):
         return self.rootbox
     def label(self,text,size):
         w=Label(text=text,font_size=sp(size),size_hint_y=None,halign='left',valign='top'); w.bind(width=lambda w,v:setattr(w,'text_size',(v,None)),texture_size=lambda w,v:setattr(w,'height',v[1]+dp(8))); return w
-    def layout(self,*_): self.body.orientation='horizontal' if Window.width>Window.height else 'vertical'; self.photo.size_hint=(.55,1) if self.body.orientation=='horizontal' else (1,.48)
+
     def save(self): self.path.parent.mkdir(parents=True,exist_ok=True); self.path.write_text(json.dumps(self.prefs))
     def refresh(self,*_):
         if self.busy:return
@@ -67,7 +73,7 @@ class Newsroom(App):
         def work():
             try:
                 with ThreadPoolExecutor(max_workers=5) as pool: results=list(pool.map(load_feed,sources))
-                items={a['link'] or a['title']:a for _,rows,ok in results for a in rows if a['title'] and a['stamp']>time.time()-86400}; rows=sorted(items.values(),key=lambda a:a['stamp'],reverse=True)
+                items={a['link'] or a['title']:a for _,rows,ok in results for a in rows if a['title'] and a['stamp']>time.time()-self.prefs.get("news_hours",24)*3600}; rows=sorted(items.values(),key=lambda a:a['stamp'],reverse=True)
                 Clock.schedule_once(lambda dt:self.receive(rows),0)
             finally: Clock.schedule_once(lambda dt:setattr(self,'busy',False),0)
         threading.Thread(target=work,daemon=True).start()
@@ -75,17 +81,17 @@ class Newsroom(App):
         if rows:self.items=rows
         elif not self.items:self.head.text='Geen nieuws beschikbaar — opnieuw proberen…'
         if not self.current:self.advance()
-    def advance(self):
+    def old_advance(self):
         if not self.items:return
         now=time.time(); eligible=[a for a in self.items if now-self.seen.get(a['link'] or a['title'],0)>=300]; a=(eligible or sorted(self.items,key=lambda a:self.seen.get(a['link'] or a['title'],0)))[0]; self.current=a; self.seen[a['link'] or a['title']]=now; self.deadline=now+self.prefs['seconds']; self.meta.text=a['source']+' / '+a['cat']; self.head.text=a['title']; self.desc.text=a['desc']; self.photo.source=a['pic'] or ''; self.nextlabel.text='Hierna: '+next((x['title'] for x in eligible if x!=a),'')
     def roll(self,*_):
-        texts=[a['title'] for a in self.items[:20]]+(self.finance if self.prefs['finance'] else [])
+        texts=[a['title'] for a in self.ticker_items()[:40]]+(self.finance if self.prefs['finance'] else [])
         if not texts:return
-        self.ticker.text=texts[self.ticker_index%len(texts)]; self.ticker_index+=1; Animation.cancel_all(self.ticker); self.ticker.x=self.tickerbox.width; Animation(x=-self.ticker.width,duration=11).start(self.ticker)
+        self.ticker.text=texts[self.ticker_index%len(texts)]; self.ticker_index+=1; Animation.cancel_all(self.ticker); self.ticker.texture_update(); self.ticker.x=self.tickerbox.width; Animation(x=-self.ticker.width,duration=11).start(self.ticker)
     def extras(self,*_):
         def work():
             try:
-                c=json.loads(get(WEER_URL))['current']; msg=f"Breda | {c['temperature_2m']} °C"; Clock.schedule_once(lambda dt:setattr(self.weather,'text',msg),0)
+                data=json.loads(get(WEER_URL)); self.weather_data=data; c=data['current']; msg=f"Breda | {c['temperature_2m']} °C"; Clock.schedule_once(lambda dt:setattr(self.weather,'text',msg),0)
             except Exception:pass
             if not self.prefs['finance']:return
             out=[]
@@ -96,7 +102,7 @@ class Newsroom(App):
             if out:Clock.schedule_once(lambda dt:setattr(self,'finance',out),0)
         threading.Thread(target=work,daemon=True).start()
     def tick(self,*_):
-        self.clock.text=datetime.now().strftime('%H:%M:%S'); now=time.time()
+        self.extended_tick(); self.clock.text=datetime.now().strftime('%H:%M:%S'); now=time.time()
         if now>=self.deadline:self.advance()
         if self.wanted:
             if self.radio:
@@ -120,7 +126,7 @@ class Newsroom(App):
     def tap(self,*_):
         now=time.monotonic(); self.taps=[t for t in self.taps if now-t<4]+[now]
         if len(self.taps)>=5:self.taps=[]; self.settings()
-    def settings(self):
+    def old_settings(self):
         panel=BoxLayout(orientation='vertical',spacing=dp(5),padding=dp(8)); spinner=Spinner(text=self.prefs['station'],values=list(RADIO_STATIONS)); panel.add_widget(spinner)
         def station(w,v):
             self.prefs['station']=v; self.save()
@@ -142,5 +148,5 @@ class Newsroom(App):
         if url.startswith(('https://','http://')):
             import webbrowser; webbrowser.open(url)
     def on_pause(self):return True
-    def on_stop(self):self.wanted=False; self.stop_radio()
+    def on_stop(self):self.wanted=False; self.stop_radio(); self.stop_web()
 if __name__=='__main__':Newsroom().run()
