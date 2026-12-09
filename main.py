@@ -52,7 +52,7 @@ class Newsroom(Extended, App):
         self.clock=Button(text='',size_hint_x=.32,background_color=(0,0,0,0)); self.clock.bind(on_release=self.tap); header.add_widget(self.clock); self.rootbox.add_widget(header)
         self.weather=Label(text='Breda | weer laden…',size_hint_y=None,height=dp(26)); header.add_widget(self.weather,index=1); self.weather.size_hint=(.9,1)
         self.meta=Label(text='NIEUWS',color=(1,.25,.35,1),size_hint_y=None,height=dp(26)); self.rootbox.add_widget(self.meta)
-        self.body=BoxLayout(spacing=dp(12)); self.photo=AsyncImage(fit_mode='contain'); self.body.add_widget(self.photo)
+        self.body=BoxLayout(spacing=dp(12)); self.photo=AsyncImage(opacity=0,fit_mode='contain'); self.body.add_widget(self.photo)
         scroll=self.scroll=ScrollView(); self.story=BoxLayout(orientation='vertical',size_hint_y=None,spacing=dp(12)); self.story.bind(minimum_height=self.story.setter('height'))
         self.head=self.label('Nieuws laden…',24); self.desc=self.label('',18); self.story.add_widget(self.head); self.story.add_widget(self.desc)
         link=Button(text='Lees origineel',size_hint_y=None,height=dp(42)); link.bind(on_release=self.open_link); self.head.bold=True; self.head.bind(on_touch_down=lambda w,t: self.open_link() if w.collide_point(*t.pos) else None); scroll.add_widget(self.story); self.body.add_widget(scroll); self.rootbox.add_widget(self.body)
@@ -63,7 +63,8 @@ class Newsroom(Extended, App):
         bar.bind(pos=lambda w,v:setattr(rect,'pos',v),size=lambda w,v:setattr(rect,'size',v))
         self.add_extended_widgets(); self.apply_logo(); Window.bind(size=self.layout); self.layout(); self.deadline=0
         Clock.schedule_interval(self.tick,1); Clock.schedule_interval(self.refresh,60); Clock.schedule_interval(self.extras,300); Clock.schedule_interval(self.roll,12); Clock.schedule_once(self.refresh,2); Clock.schedule_once(self.extras,7)
-        Clock.schedule_once(self.immersive, .5)
+        Clock.schedule_once(self.immersive, 3)
+        self.clock.text=datetime.now().strftime('%d-%m-%Y\n%H:%M:%S')
         return self.rootbox
     def label(self,text,size):
         w=Label(text=text,font_size=sp(size),size_hint_y=None,halign='left',valign='top'); w.bind(width=lambda w,v:setattr(w,'text_size',(v,None)),texture_size=lambda w,v:setattr(w,'height',v[1]+dp(8))); return w
@@ -116,8 +117,13 @@ class Newsroom(Extended, App):
             if out:Clock.schedule_once(lambda dt:setattr(self,'finance',out),0)
         work()
     def tick(self,*_):
-        self.extended_tick(); self.clock.text=datetime.now().strftime('%d-%m-%Y\n%H:%M:%S'); now=time.time()
-        if now>=self.deadline:self.advance()
+        self.clock.text=datetime.now().strftime('%d-%m-%Y\n%H:%M:%S'); now=time.time()
+        try: self.extended_tick()
+        except Exception: logging.exception('Extended tick')
+        if now>=self.deadline:
+            try: self.advance()
+            except Exception:
+                logging.exception('Artikel tonen'); self.deadline=now+5
         if self.wanted:
             if self.radio:
                 state=self.radio.get_state()

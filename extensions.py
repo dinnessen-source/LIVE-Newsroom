@@ -34,7 +34,7 @@ class Extended:
             except Exception:pass
         Clock.schedule_interval(self.refresh_special,5)
     def add_extended_widgets(self):
-        self.qr_image=Image(size_hint=(None,None),size=(dp(76),dp(76)))
+        self.qr_image=Image(opacity=0,size_hint=(None,None),size=(dp(76),dp(76)))
         self.scroll.parent.remove_widget(self.scroll)
         self.right=BoxLayout(orientation='vertical',spacing=dp(3)); self.right.add_widget(self.scroll); footer=BoxLayout(size_hint_y=None,height=dp(65)); footer.add_widget(Label()); footer.add_widget(self.qr_image); self.right.add_widget(footer); self.right.add_widget(self.nextlabel); self.body.add_widget(self.right)
         self.brand.text='[b]'+self.prefs['brand']+'[/b]'
@@ -90,20 +90,20 @@ class Extended:
     def set_photo(self,url):
         url=url or ''
         if url.startswith('file://'):from urllib.parse import unquote; url=unquote(url[7:])
-        self.photo.source=url or ''
+        self.photo.source=url or ''; self.photo.opacity=1 if url else 0
     def update_qr(self):
-        self.qr_data=''; self.qr_image.texture=None; self.qr_image.height=0
+        self.qr_data=''; self.qr_image.opacity=0; self.qr_image.texture=None; self.qr_image.height=0
         if not self.prefs['qr'] or not self.current.get('link'):return
         try:
             import qrcode
-            buf=io.BytesIO(); qrcode.make(self.current['link']).save(buf,format='PNG'); raw=buf.getvalue(); self.qr_image.texture=CoreImage(io.BytesIO(raw),ext='png').texture; self.qr_image.height=dp(76); self.qr_data='data:image/png;base64,'+base64.b64encode(raw).decode()
+            buf=io.BytesIO(); qrcode.make(self.current['link']).save(buf,format='PNG'); raw=buf.getvalue(); self.qr_image.texture=CoreImage(io.BytesIO(raw),ext='png').texture; self.qr_image.height=dp(76); self.qr_image.opacity=1; self.qr_data='data:image/png;base64,'+base64.b64encode(raw).decode()
         except Exception:logging.exception('QR')
     def extended_tick(self):
         now=time.time(); photos=self.current.get('photos',[])
         if len(photos)>1 and now>=self.photo_due:self.photo_index=(self.photo_index+1)%len(photos); self.set_photo(photos[self.photo_index]); self.photo_due=now+self.prefs['photo_seconds']
         if self.prefs['weather_screen'] and now>=self.weather_due:self.weather_due=now+600; self.show_weather()
         self.rootbox.opacity=.45 if self.prefs['night'] and (datetime.now().hour>=23 or datetime.now().hour<6) else 1
-        self.web_state=dict(brand=self.prefs['brand'],weather=self.weather.text,clock=self.clock.text,meta=self.meta.text,title=self.head.text,desc=self.desc.text,next=self.nextlabel.text,ticker=self.ticker.text,pic=self.photo.source if self.photo.source.startswith('https://') else '',qr=self.qr_data,logo='',link=self.current.get('link',''),radio_stations=core.RADIO_STATIONS,radio_name=self.prefs['station'],radio_url=core.RADIO_STATIONS.get(self.prefs['station'],''))
+        self.web_state=dict(brand=self.prefs['brand'],weather=self.weather.text,clock=self.clock.text,meta=self.meta.text,title=self.head.text,desc=self.desc.text,next=self.nextlabel.text,ticker=self.ticker.text,pic=self.photo.source if (self.photo.source or '').startswith('https://') else '',qr=self.qr_data,logo='',link=self.current.get('link',''),radio_stations=core.RADIO_STATIONS,radio_name=self.prefs['station'],radio_url=core.RADIO_STATIONS.get(self.prefs['station'],''))
     def show_weather(self):
         daily=self.weather_data.get('daily',{}); text=self.weather.text+'\n\n'+'\n'.join(f'{d}: {lo} – {hi} °C' for d,lo,hi in zip(daily.get('time',[]),daily.get('temperature_2m_min',[]),daily.get('temperature_2m_max',[])))
         popup=Popup(title='Weer Breda',content=Label(text=text,font_size=sp(22)),size_hint=(.95,.85)); popup.open(); Clock.schedule_once(lambda dt:popup.dismiss(),20)
