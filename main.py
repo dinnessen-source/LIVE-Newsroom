@@ -1,4 +1,4 @@
-# LIVE Newsroom V7.0 — Android prototype
+# LIVE Newsroom V7.4 — Android
 import time, threading, json, ssl
 from pathlib import Path
 from datetime import datetime
@@ -57,14 +57,17 @@ class Newsroom(Extended, App):
         self.head=self.label('Nieuws laden…',24); self.desc=self.label('',18); self.story.add_widget(self.head); self.story.add_widget(self.desc)
         link=Button(text='Lees origineel',size_hint_y=None,height=dp(42)); link.bind(on_release=self.open_link); self.head.bold=True; self.head.bind(on_touch_down=lambda w,t: self.open_link() if w.collide_point(*t.pos) else None); scroll.add_widget(self.story); self.body.add_widget(scroll); self.rootbox.add_widget(self.body)
         self.nextlabel=Label(text='',size_hint_y=None,height=dp(32),shorten=True,shorten_from='right'); 
-        self.tickerbox=Clipped(size_hint_y=None,height=dp(36)); self.ticker=Label(text='LAATSTE NIEUWS',size_hint=(None,1),color=(1,.35,.42,1)); self.ticker.bind(texture_size=lambda w,v:setattr(w,'width',v[0]+dp(20))); self.tickerbox.add_widget(self.ticker); bar=self.bar=BoxLayout(size_hint_y=None,height=dp(30)); tag=Label(text='LAATSTE NIEUWS',bold=True,size_hint_x=None,width=dp(125),font_size=sp(12)); bar.add_widget(tag); bar.add_widget(self.tickerbox); self.rootbox.add_widget(bar); self.ticker.color=(1,1,1,1)
+        self.tickerbox=Clipped(size_hint_y=None,height=dp(36)); self.ticker=Label(text='LAATSTE NIEUWS',size_hint=(None,1),color=(1,.35,.42,1)); self.ticker.bind(texture_size=lambda w,v:setattr(w,'width',v[0]+dp(20))); self.tickerbox.add_widget(self.ticker); bar=self.bar=BoxLayout(size_hint_y=None,height=dp(30)); tag=self.tag=Label(text='LAATSTE NIEUWS',bold=True,size_hint_x=None,width=dp(125),font_size=sp(12)); bar.add_widget(tag); bar.add_widget(self.tickerbox); self.rootbox.add_widget(bar); self.ticker.color=(1,1,1,1)
         with bar.canvas.before:
             Color(.79,.025,.17,1); rect=Rectangle(pos=bar.pos,size=bar.size)
+        with tag.canvas.before:
+            Color(.62,.025,.13,1); tagrect=Rectangle(pos=tag.pos,size=tag.size)
+        tag.bind(pos=lambda w,v:setattr(tagrect,'pos',v),size=lambda w,v:setattr(tagrect,'size',v))
         bar.bind(pos=lambda w,v:setattr(rect,'pos',v),size=lambda w,v:setattr(rect,'size',v))
         self.add_extended_widgets(); self.apply_logo(); Window.bind(size=self.layout); self.layout(); self.deadline=0
-        Clock.schedule_interval(self.tick,1); Clock.schedule_interval(self.refresh,60); Clock.schedule_interval(self.extras,300); Clock.schedule_interval(self.roll,12); Clock.schedule_once(self.refresh,2); Clock.schedule_once(self.extras,7)
+        Clock.schedule_interval(self.tick,1); Clock.schedule_interval(self.refresh,60); Clock.schedule_interval(self.extras,300); Clock.schedule_once(self.roll,12); Clock.schedule_once(self.refresh,2); Clock.schedule_once(self.extras,7)
         Clock.schedule_once(self.immersive, 3)
-        self.clock.text=datetime.now().strftime('%d-%m-%Y\n%H:%M:%S')
+        self.clock.text=self.clock_text()
         return self.rootbox
     def label(self,text,size):
         w=Label(text=text,font_size=sp(size),size_hint_y=None,halign='left',valign='top'); w.bind(width=lambda w,v:setattr(w,'text_size',(v,None)),texture_size=lambda w,v:setattr(w,'height',v[1]+dp(8))); return w
@@ -93,8 +96,8 @@ class Newsroom(Extended, App):
         now=time.time(); eligible=[a for a in self.items if now-self.seen.get(a['link'] or a['title'],0)>=300]; a=(eligible or sorted(self.items,key=lambda a:self.seen.get(a['link'] or a['title'],0)))[0]; self.current=a; self.seen[a['link'] or a['title']]=now; self.deadline=now+self.prefs['seconds']; self.meta.text=a['source']+' / '+a['cat']; self.head.text=a['title']; self.desc.text=a['desc']; self.photo.source=a['pic'] or ''; self.nextlabel.text='Hierna: '+next((x['title'] for x in eligible if x!=a),'')
     def roll(self,*_):
         texts=[a['title'] for a in self.ticker_items()[:40]]+(self.finance if self.prefs['finance'] else [])
-        if not texts:return
-        self.ticker.text=texts[self.ticker_index%len(texts)]; self.ticker_index+=1; Animation.cancel_all(self.ticker); self.ticker.texture_update(); self.ticker.x=self.tickerbox.width; Animation(x=-self.ticker.width,duration=11).start(self.ticker)
+        if not texts:Clock.schedule_once(self.roll,3); return
+        self.ticker.text=texts[self.ticker_index%len(texts)]; self.ticker_index+=1; Animation.cancel_all(self.ticker); self.ticker.texture_update(); self.ticker.x=self.tickerbox.width; duration=max(2,(self.tickerbox.width+self.ticker.width)/dp(self.prefs["ticker_speed"])); anim=Animation(x=-self.ticker.width,duration=duration); anim.bind(on_complete=lambda *_:Clock.schedule_once(self.roll,0)); anim.start(self.ticker)
     def extras(self,*_):
         if self.extras_busy:return
         self.extras_busy=True
@@ -106,7 +109,7 @@ class Newsroom(Extended, App):
     def fetch_extras(self):
         def work():
             try:
-                data=json.loads(get(WEER_URL)); self.weather_data=data; c=data['current']; msg=f"Breda | {c['temperature_2m']} °C"; Clock.schedule_once(lambda dt:setattr(self.weather,'text',msg),0)
+                data=json.loads(get(WEER_URL)); self.weather_data=data; c=data['current']; msg=f"Breda | {c['temperature_2m']} °C"; daily=data.get('daily',{}); lows=daily.get('temperature_2m_min',[]); highs=daily.get('temperature_2m_max',[]); msg+=f'\nMorgen {lows[1]:.0f}° / {highs[1]:.0f}°' if len(lows)>1 and len(highs)>1 else ''; Clock.schedule_once(lambda dt:setattr(self.weather,'text',msg),0)
             except Exception:pass
             if not self.prefs['finance']:return
             out=[]
@@ -117,7 +120,7 @@ class Newsroom(Extended, App):
             if out:Clock.schedule_once(lambda dt:setattr(self,'finance',out),0)
         work()
     def tick(self,*_):
-        self.clock.text=datetime.now().strftime('%d-%m-%Y\n%H:%M:%S'); now=time.time()
+        self.clock.text=self.clock_text(); now=time.time()
         try: self.extended_tick()
         except Exception: logging.exception('Extended tick')
         if now>=self.deadline:
@@ -180,54 +183,9 @@ class Newsroom(Extended, App):
             apply()
         except Exception:logging.exception('Android fullscreen')
     def apply_logo(self):
-        path=self.prefs.get('logo_path',''); active=self.prefs['logo_enabled'] and Path(path).is_file()
-        self.logo.source=path if active else ''; self.logo.width=dp(self.prefs['logo_size']) if active else 0; self.logo.opacity=int(active); self.brand.opacity=int(not active); self.brand.size_hint_x=0 if active else 1
-    def choose_logo(self):
-        if platform=='android':
-            try:
-                from android import activity
-                from jnius import autoclass
-                Intent=autoclass('android.content.Intent'); act=autoclass('org.kivy.android.PythonActivity').mActivity
-                def result(req,res,data):
-                    if req!=721:return
-                    activity.unbind(on_activity_result=result)
-                    if res!=-1 or data is None:return
-                    try:
-                        uri=data.getData(); stream=act.getContentResolver().openInputStream(uri); scanner=autoclass('java.io.ByteArrayOutputStream')(); buf=bytearray(8192)
-                        # Java byte array via stream read one byte at a time is avoided by using channel copy.
-                        Channels=autoclass('java.nio.channels.Channels'); FileOutputStream=autoclass('java.io.FileOutputStream'); dest=str(Path(self.user_data_dir)/'logo_import'); out=FileOutputStream(dest); out.getChannel().transferFrom(Channels.newChannel(stream),0,10000000); out.close(); stream.close()
-                        Clock.schedule_once(lambda dt:self.import_logo(dest),0)
-                    except Exception:logging.exception('Logo import')
-                activity.bind(on_activity_result=result); intent=Intent(Intent.ACTION_OPEN_DOCUMENT); intent.setType('image/*'); intent.addCategory(Intent.CATEGORY_OPENABLE); act.startActivityForResult(intent,721); return
-            except Exception:logging.exception('Bestandskiezer')
-        chooser=FileChooserListView(filters=['*.svg','*.png','*.jpg','*.jpeg']); box=BoxLayout(orientation='vertical'); box.add_widget(chooser); b=Button(text='Selecteer',size_hint_y=None,height=dp(44)); box.add_widget(b); popup=Popup(title='Logo kiezen',content=box); b.bind(on_release=lambda *_:(self.import_logo(chooser.selection[0]),popup.dismiss()) if chooser.selection else None); popup.open()
-    def import_logo(self,path):
-        try:
-            raw=Path(path).read_bytes(); target=Path(self.user_data_dir)/'custom_logo.png'
-            if b'<svg' in raw[:4096]:
-                if platform!='android':raise ValueError('SVG import vereist Android')
-                # Android WebView rasteriseert SVG zonder extra native buildbibliotheken.
-                from jnius import autoclass
-                from android.runnable import run_on_ui_thread
-                import base64
-                @run_on_ui_thread
-                def render():
-                    try:
-                        act=autoclass('org.kivy.android.PythonActivity').mActivity; view=autoclass('android.webkit.WebView')(act); view.setBackgroundColor(0); view.layout(0,0,800,400); view.loadDataWithBaseURL(None,'<html><body style="margin:0"><img style="width:800px;height:400px;object-fit:contain" src="data:image/svg+xml;base64,'+base64.b64encode(raw).decode()+'"></body></html>','text/html','UTF-8',None)
-                        @run_on_ui_thread
-                        def capture():
-                            try:
-                                Bitmap=autoclass('android.graphics.Bitmap'); bitmap=Bitmap.createBitmap(800,400,autoclass('android.graphics.Bitmap$Config').ARGB_8888); view.draw(autoclass('android.graphics.Canvas')(bitmap)); out=autoclass('java.io.FileOutputStream')(str(target)); bitmap.compress(autoclass('android.graphics.Bitmap$CompressFormat').PNG,100,out); out.close(); view.destroy(); Clock.schedule_once(lambda dt:self.logo_saved(str(target)),0)
-                            except Exception:logging.exception('SVG rasterisatie')
-                        Clock.schedule_once(lambda dt:capture(),2)
-                    except Exception:logging.exception('SVG laden')
-                render(); return
-            from PIL import Image as PILImage
-            with PILImage.open(path) as im: im.thumbnail((1000,500)); im.convert('RGBA').save(target)
-            self.logo_saved(str(target))
-        except Exception:logging.exception('Logo verwerken'); Popup(title='Logo niet geladen',content=Label(text='Probeer PNG of JPG. Zie logboek.'),size_hint=(.8,.4)).open()
-    def logo_saved(self,path):
-        self.prefs['logo_path']=path; self.prefs['logo_enabled']=True; self.save(); self.apply_logo(); self.logo.reload()
+        self.logo.width=0; self.logo.opacity=0
+        self.brand.opacity=1; self.brand.text=str(self.prefs['brand']) or 'LIVE / NEWSROOM'
+        self.brand.markup=False; self.brand.bold=True
     def on_resume(self):self.immersive()
     def on_pause(self):return True
     def on_stop(self):self.wanted=False; self.stop_radio(); self.stop_web()

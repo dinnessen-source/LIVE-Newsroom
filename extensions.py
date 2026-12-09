@@ -24,7 +24,7 @@ GROUPS={'li':'LinkedIn','ig':'Instagram','mk':'Concurrenten','wr':'Weighing Revi
 class Extended:
     def init_extended(self):
         os.environ['NEWSROOM_DATA']=self.user_data_dir
-        defaults=dict(qr=True,brand='LIVE / NEWSROOM',news_hours=24,repeat=5,photo_seconds=5,weather_screen=False,night=False,web_port=8080,li_urls='https://www.linkedin.com/company/precia-molen-nederland/',ig_urls='https://www.instagram.com/preciamolen_nl/',mk_urls='\n'.join(k+' | '+v for k,v in core.MARKT_BRONNEN.items()))
+        defaults=dict(brand_scale=100,head_scale=100,body_scale=100,ticker_scale=100,ticker_speed=65,brand_color='Wit',qr=True,brand='LIVE / NEWSROOM',news_hours=24,repeat=5,photo_seconds=5,weather_screen=False,night=False,web_port=8080,li_urls='https://www.linkedin.com/company/precia-molen-nederland/',ig_urls='https://www.instagram.com/preciamolen_nl/',mk_urls='\n'.join(k+' | '+v for k,v in core.MARKT_BRONNEN.items()))
         for k,share,days,interval in [('li',15,30,15),('ig',10,30,15),('mk',10,90,60),('wr',15,30,30)]:
             defaults.update({k+'_enabled':True,k+'_ticker':True,k+'_share':share,k+'_days':days,k+'_interval':interval})
         for k,v in defaults.items(): self.prefs.setdefault(k,v)
@@ -34,20 +34,50 @@ class Extended:
             except Exception:pass
         Clock.schedule_interval(self.refresh_special,5)
     def add_extended_widgets(self):
-        self.qr_image=Image(opacity=0,size_hint=(None,None),size=(dp(76),dp(76)))
+        self.qr_image=Image(opacity=0,size_hint=(None,None),size=(dp(56),dp(56)))
         self.scroll.parent.remove_widget(self.scroll)
-        self.right=BoxLayout(orientation='vertical',spacing=dp(3)); self.right.add_widget(self.scroll); footer=BoxLayout(size_hint_y=None,height=dp(65)); footer.add_widget(Label()); footer.add_widget(self.qr_image); self.right.add_widget(footer); self.right.add_widget(self.nextlabel); self.body.add_widget(self.right)
-        self.brand.text='[b]'+self.prefs['brand']+'[/b]'
+        self.right=BoxLayout(orientation='vertical',spacing=dp(3)); self.right.add_widget(self.scroll)
+        self.footer=BoxLayout(size_hint_y=None,height=0); self.footer.add_widget(Label()); self.footer.add_widget(self.qr_image); self.right.add_widget(self.footer); self.right.add_widget(self.nextlabel); self.body.add_widget(self.right)
+        self.scroll.bar_width=0
+        self.fit_trigger=Clock.create_trigger(self.fit_article,0)
+        self.scroll.bind(size=self.fit_trigger)
+        self.head.bind(text=self.fit_trigger); self.desc.bind(text=self.fit_trigger)
+        self.nextlabel.bind(width=lambda w,v:setattr(w,'text_size',(v,None)))
+    def clock_text(self):
+        return datetime.now().strftime('%d-%m-%Y  %H:%M:%S' if Window.width>Window.height else '%d-%m-%Y\n%H:%M:%S')
     def layout(self,*_):
         landscape=Window.width>Window.height; h=Window.height/dp(1); w=Window.width/dp(1)
         self.body.orientation='horizontal' if landscape else 'vertical'
-        self.photo.size_hint=(.60,1) if landscape else (1,.43)
-        self.right.size_hint=(.40,1) if landscape else (1,.57)
-        self.header.height=dp(30 if landscape else 36); self.meta.height=dp(20); self.nextlabel.height=dp(24); self.tickerbox.height=dp(30)
-        self.rootbox.padding=dp(8); self.rootbox.spacing=dp(3); self.story.spacing=dp(4)
-        self.brand.font_size=sp(min(20,max(12,w*.044))); self.clock.font_size=sp(14)
-        self.head.font_size=sp(max(12,min(22,h*.044 if landscape else w*.046))*self.prefs["font_scale"]/100); self.desc.font_size=sp(max(10,min(16,h*.032 if landscape else w*.035))*self.prefs["font_scale"]/100); self.weather.font_size=sp(11); self.meta.halign="left"; self.meta.text_size=(Window.width-dp(16),None)
-        self.nextlabel.font_size=sp(12); self.nextlabel.text_size=(self.right.width,None); self.ticker.font_size=sp(15)
+        self.photo.size_hint=(.59,1) if landscape else (1,.40)
+        self.right.size_hint=(.41,1) if landscape else (1,.60)
+        self.rootbox.padding=dp(6); self.rootbox.spacing=dp(3); self.body.spacing=dp(7); self.story.spacing=dp(3)
+        self.header.height=dp(29 if landscape else 40); self.meta.height=dp(14); self.nextlabel.height=dp(17); self.bar.height=dp(23); self.tickerbox.height=dp(23)
+        self.brand.size_hint_x=.46 if landscape else .47; self.weather.size_hint_x=.29 if landscape else .25; self.clock.size_hint_x=.25 if landscape else .28
+        self.brand.halign='left'; self.brand.valign='middle'; self.brand.shorten=True; self.brand.shorten_from='right'
+        for widget in (self.brand,self.weather,self.clock):
+            widget.unbind(size=self.header_text_size); widget.bind(size=self.header_text_size); self.header_text_size(widget,widget.size)
+        self.brand.font_size=sp(min(15,max(9,w*.032))*self.prefs['brand_scale']/100)
+        self.brand.color={'Wit':(1,1,1,1),'Rood':(1,.25,.35,1),'Grijs':(.72,.79,.84,1)}.get(self.prefs['brand_color'],(1,1,1,1))
+        self.clock.font_size=sp(9 if landscape else 8); self.clock.halign='right'; self.clock.valign='middle'; self.clock.text=self.clock_text()
+        self.weather.font_size=sp(9 if landscape else 8); self.weather.halign='right'; self.weather.valign='middle'; self.weather.shorten=True
+        self.meta.font_size=sp(10); self.meta.halign='left'; self.meta.text_size=(Window.width-dp(12),None)
+        self.nextlabel.font_size=sp(9); self.nextlabel.halign='left'; self.nextlabel.text_size=(self.right.width,None)
+        self.tag.width=dp(94 if landscape else 85); self.tag.font_size=sp(9); self.ticker.font_size=sp(11*self.prefs['ticker_scale']/100)
+        self.footer.height=dp(58) if self.qr_data and self.prefs['qr'] else 0; self.footer.opacity=int(bool(self.footer.height))
+        self.fit_trigger()
+    def header_text_size(self,widget,size):
+        widget.text_size=(max(1,size[0]-dp(2)),size[1])
+    def fit_article(self,*_):
+        landscape=Window.width>Window.height; h=Window.height/dp(1); w=Window.width/dp(1)
+        scale=self.prefs['font_scale']/100
+        head=sp(max(11,min(20,h*.042 if landscape else w*.043))*scale*self.prefs['head_scale']/100)
+        body=sp(max(9,min(15,h*.030 if landscape else w*.034))*scale*self.prefs['body_scale']/100)
+        available=max(1,self.scroll.height-dp(6)); width=max(1,self.scroll.width)
+        for factor in (1,.94,.88,.82,.76,.70):
+            for widget,size in ((self.head,head),(self.desc,body)):
+                widget.font_size=max(sp(8),size*factor); widget.text_size=(width,None); widget.texture_update(); widget.height=widget.texture_size[1]+dp(3)
+            if self.head.height+self.desc.height+self.story.spacing<=available:break
+        # Long articles remain scrollable rather than being silently truncated.
     def refresh_special(self,*_):
         if self.running or self.busy or self.extras_busy:return
         for k in sorted(GROUPS,key=lambda k:self.due[k]):
@@ -92,11 +122,11 @@ class Extended:
         if url.startswith('file://'):from urllib.parse import unquote; url=unquote(url[7:])
         self.photo.source=url or ''; self.photo.opacity=1 if url else 0
     def update_qr(self):
-        self.qr_data=''; self.qr_image.opacity=0; self.qr_image.texture=None; self.qr_image.height=0
+        self.qr_data=''; self.qr_image.opacity=0; self.qr_image.texture=None; self.qr_image.height=0; self.footer.height=0; self.footer.opacity=0; self.fit_trigger()
         if not self.prefs['qr'] or not self.current.get('link'):return
         try:
             import qrcode
-            buf=io.BytesIO(); qrcode.make(self.current['link']).save(buf,format='PNG'); raw=buf.getvalue(); self.qr_image.texture=CoreImage(io.BytesIO(raw),ext='png').texture; self.qr_image.height=dp(76); self.qr_image.opacity=1; self.qr_data='data:image/png;base64,'+base64.b64encode(raw).decode()
+            buf=io.BytesIO(); qrcode.make(self.current['link']).save(buf,format='PNG'); raw=buf.getvalue(); self.qr_image.texture=CoreImage(io.BytesIO(raw),ext='png').texture; self.qr_image.height=dp(56); self.qr_image.opacity=1; self.footer.height=dp(58); self.footer.opacity=1; self.qr_data='data:image/png;base64,'+base64.b64encode(raw).decode()
         except Exception:logging.exception('QR')
     def extended_tick(self):
         now=time.time(); photos=self.current.get('photos',[])
@@ -141,7 +171,7 @@ class Extended:
             panel.clear_widgets(); tab=tabs.text
             if tab=='Algemeen':
                 for k in ['NOS','NU.nl','Omroep Brabant','finance','qr','night']:switch(k,k)
-                choice('seconds','Leestijd (s)',[10,15,20,30,45,60]); choice('news_hours','Nieuws maximaal (uur)',[6,12,24,48]); choice('repeat','Herhaling (min)',[5,10,15,30]); choice('photo_seconds','Fotowissel (s)',[3,5,10,15]); choice('brand','Huisstijl',['LIVE / NEWSROOM','Precia Molen'])
+                choice('seconds','Leestijd (s)',[10,15,20,30,45,60]); choice('news_hours','Nieuws maximaal (uur)',[6,12,24,48]); choice('repeat','Herhaling (min)',[5,10,15,30]); choice('photo_seconds','Fotowissel (s)',[3,5,10,15])
                 button('Nieuws vernieuwen',lambda *_:self.refresh()); button('Volgend artikel',lambda *_:self.advance())
             elif tab=='Radio':
                 w=Spinner(text=self.prefs['station'],values=list(core.RADIO_STATIONS)); row('Zender',w)
@@ -158,7 +188,8 @@ class Extended:
                 if k!='wr':edit(k+'_urls')
                 button('Nu verversen',lambda *_:(self.due.__setitem__(k,0),self.refresh_special())); panel.add_widget(Label(text=self.status.get(k,'Nog geen resultaat')[:400],size_hint_y=None,height=dp(100),text_size=(Window.width*.8,None)))
             elif tab=='Vormgeving':
-                switch('logo_enabled','Eigen logo'); choice('logo_size','Logo breedte',[60,80,100,120,150,180]); choice('font_scale','Tekstgrootte (%)',[75,85,100,115,130]); button('Kies SVG / PNG / JPG',lambda *_:self.choose_logo()); button('Fullscreen herstellen',self.immersive)
+                title=TextInput(text=self.prefs['brand'],multiline=False); title.bind(text=lambda _,v:setpref('brand',v)); row('Titel',title)
+                choice('brand_scale','Titelgrootte (%)',[75,85,100,115,130]); choice('brand_color','Titelkleur',['Wit','Rood','Grijs']); choice('head_scale','Nieuwskop (%)',[75,85,100,115,130]); choice('body_scale','Artikeltekst (%)',[75,85,100,115,130]); choice('ticker_scale','Tickertekst (%)',[75,85,100,115,130]); choice('ticker_speed','Ticker snelheid',[35,50,65,85,110]); button('Fullscreen herstellen',self.immersive)
             elif tab=='Logboek':
                 try: log=(Path(self.user_data_dir)/'newsroom.log').read_text()[-8000:]
                 except Exception:log='Nog geen logboek'
@@ -172,6 +203,6 @@ class Extended:
                     try:status.text=self.start_web()
                     except Exception as e:status.text=str(e)
                 button('Start / vernieuw IP',start); button('Stop webserver',lambda *_:(self.stop_web(),setattr(status,'text','Gestopt')))
-        tabs.bind(text=render); render(); popup=Popup(title='Instellingen V7.2',content=outer,size_hint=(.96,.96)); close=Button(text='Terug naar nieuws',size_hint_y=None,height=dp(44)); outer.add_widget(close)
-        def finish(*_):self.brand.text='[b]'+self.prefs['brand']+'[/b]'; self.apply_logo(); self.layout(); self.update_qr(); popup.dismiss(); self.immersive()
+        tabs.bind(text=render); render(); popup=Popup(title='Instellingen V7.4',content=outer,size_hint=(.96,.96)); close=Button(text='Terug naar nieuws',size_hint_y=None,height=dp(44)); outer.add_widget(close)
+        def finish(*_):self.apply_logo(); self.layout(); self.update_qr(); popup.dismiss(); self.immersive()
         close.bind(on_release=finish); popup.open()

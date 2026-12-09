@@ -4,7 +4,7 @@ package.name = livenewsroom
 package.domain = nl.buildaroq
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas
-version = 7.2.0
+version = 7.4.0
 requirements = python3==3.11.5,hostpython3==3.11.5,kivy,pyjnius,certifi,openssl,pillow,qrcode,instaloader,requests,urllib3,idna,charset-normalizer
 orientation = all
 fullscreen = 1
