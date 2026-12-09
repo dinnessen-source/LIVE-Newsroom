@@ -24,7 +24,7 @@ GROUPS={'li':'LinkedIn','ig':'Instagram','mk':'Concurrenten','wr':'Weighing Revi
 class Extended:
     def init_extended(self):
         os.environ['NEWSROOM_DATA']=self.user_data_dir
-        defaults=dict(brand_scale=100,head_scale=100,body_scale=100,ticker_scale=100,ticker_speed=65,brand_color='Wit',qr=True,brand='LIVE / NEWSROOM',news_hours=24,repeat=5,photo_seconds=5,weather_screen=False,night=False,web_port=8080,li_urls='https://www.linkedin.com/company/precia-molen-nederland/',ig_urls='https://www.instagram.com/preciamolen_nl/',mk_urls='\n'.join(k+' | '+v for k,v in core.MARKT_BRONNEN.items()))
+        defaults=dict(finance_symbols=["^AEX","NIO","TTWO","^GSPC"],finance_interval=5,finance_every=3,article_chars=500,brand_scale=100,head_scale=100,body_scale=100,ticker_scale=100,ticker_speed=65,brand_color='Wit',qr=True,brand='LIVE / NEWSROOM',news_hours=24,repeat=5,photo_seconds=5,weather_screen=False,night=False,web_port=8080,li_urls='https://www.linkedin.com/company/precia-molen-nederland/',ig_urls='https://www.instagram.com/preciamolen_nl/',mk_urls='\n'.join(k+' | '+v for k,v in core.MARKT_BRONNEN.items()))
         for k,share,days,interval in [('li',15,30,15),('ig',10,30,15),('mk',10,90,60),('wr',15,30,30)]:
             defaults.update({k+'_enabled':True,k+'_ticker':True,k+'_share':share,k+'_days':days,k+'_interval':interval})
         for k,v in defaults.items(): self.prefs.setdefault(k,v)
@@ -48,8 +48,8 @@ class Extended:
     def layout(self,*_):
         landscape=Window.width>Window.height; h=Window.height/dp(1); w=Window.width/dp(1)
         self.body.orientation='horizontal' if landscape else 'vertical'
-        self.photo.size_hint=(.59,1) if landscape else (1,.40)
-        self.right.size_hint=(.41,1) if landscape else (1,.60)
+        self.photo.size_hint=(.59,1) if landscape else (1,.35)
+        self.right.size_hint=(.41,1) if landscape else (1,.65)
         self.rootbox.padding=dp(6); self.rootbox.spacing=dp(3); self.body.spacing=dp(7); self.story.spacing=dp(3)
         self.header.height=dp(29 if landscape else 40); self.meta.height=dp(14); self.nextlabel.height=dp(17); self.bar.height=dp(23); self.tickerbox.height=dp(23)
         self.brand.size_hint_x=.46 if landscape else .47; self.weather.size_hint_x=.29 if landscape else .25; self.clock.size_hint_x=.25 if landscape else .28
@@ -59,7 +59,7 @@ class Extended:
         self.brand.font_size=sp(min(15,max(9,w*.032))*self.prefs['brand_scale']/100)
         self.brand.color={'Wit':(1,1,1,1),'Rood':(1,.25,.35,1),'Grijs':(.72,.79,.84,1)}.get(self.prefs['brand_color'],(1,1,1,1))
         self.clock.font_size=sp(9 if landscape else 8); self.clock.halign='right'; self.clock.valign='middle'; self.clock.text=self.clock_text()
-        self.weather.font_size=sp(9 if landscape else 8); self.weather.halign='right'; self.weather.valign='middle'; self.weather.shorten=True
+        self.weather.font_size=sp(9 if landscape else 7); self.weather.halign='right'; self.weather.valign='middle'; self.weather.shorten=False
         self.meta.font_size=sp(10); self.meta.halign='left'; self.meta.text_size=(Window.width-dp(12),None)
         self.nextlabel.font_size=sp(9); self.nextlabel.halign='left'; self.nextlabel.text_size=(self.right.width,None)
         self.tag.width=dp(94 if landscape else 85); self.tag.font_size=sp(9); self.ticker.font_size=sp(11*self.prefs['ticker_scale']/100)
@@ -67,6 +67,9 @@ class Extended:
         self.fit_trigger()
     def header_text_size(self,widget,size):
         widget.text_size=(max(1,size[0]-dp(2)),size[1])
+    def short_article(self,text):
+        text=" ".join(str(text or "").split()); limit=self.prefs["article_chars"]
+        return text if len(text)<=limit else text[:limit].rsplit(" ",1)[0]+"…"
     def fit_article(self,*_):
         landscape=Window.width>Window.height; h=Window.height/dp(1); w=Window.width/dp(1)
         scale=self.prefs['font_scale']/100
@@ -77,7 +80,7 @@ class Extended:
             for widget,size in ((self.head,head),(self.desc,body)):
                 widget.font_size=max(sp(8),size*factor); widget.text_size=(width,None); widget.texture_update(); widget.height=widget.texture_size[1]+dp(3)
             if self.head.height+self.desc.height+self.story.spacing<=available:break
-        # Long articles remain scrollable rather than being silently truncated.
+        self.scroll.scroll_y=1
     def refresh_special(self,*_):
         if self.running or self.busy or self.extras_busy:return
         for k in sorted(GROUPS,key=lambda k:self.due[k]):
@@ -115,7 +118,7 @@ class Extended:
             eligible={k:v for k,v in pools.items() if v}; keys=list(eligible)
         if not keys:return
         k=random.choices(keys,weights=[max(1,weights.get(k,0)) for k in keys])[0]; a=min(eligible[k],key=lambda x:(self.seen.get(x['link'] or x['title'],0),-x['stamp']))
-        self.current=a; self.seen[a['link'] or a['title']]=now; self.deadline=now+self.prefs['seconds']; self.meta.text=a['source'] if a['source']==a['cat'] else a['source']+' / '+a['cat']; self.meta.text+='  •  '+str(max(0,int((now-a['stamp'])/60)))+' min geleden'; self.head.text=a['title']; self.desc.text=a['desc']; self.photo_index=0; self.photo_due=now+self.prefs['photo_seconds']; self.set_photo(a.get('pic','')); self.scroll.scroll_y=1
+        self.current=a; self.seen[a['link'] or a['title']]=now; self.deadline=now+self.prefs['seconds']; self.meta.text=a['source'] if a['source']==a['cat'] else a['source']+' / '+a['cat']; self.meta.text+='  •  '+str(max(0,int((now-a['stamp'])/60)))+' min geleden'; self.head.text=a['title']; self.desc.text=self.short_article(a['desc']); self.photo_index=0; self.photo_due=now+self.prefs['photo_seconds']; self.set_photo(a.get('pic','')); self.scroll.scroll_y=1; Clock.schedule_once(lambda dt:setattr(self.scroll,"scroll_y",1),0.15)
         self.nextlabel.text='Hierna: '+next((x['title'] for x in eligible[k] if x!=a),''); self.update_qr()
     def set_photo(self,url):
         url=url or ''
@@ -154,7 +157,7 @@ class Extended:
     def stop_web(self):
         if self.server:self.server.shutdown(); self.server.server_close(); self.server=None
     def settings(self):
-        outer=BoxLayout(orientation='vertical',spacing=dp(5)); tabs=Spinner(text='Algemeen',values=['Algemeen','Radio','LinkedIn','Instagram','Concurrenten','Weighing Review','Live streaming','Weer','Vormgeving','Logboek']); outer.add_widget(tabs); tabs.size_hint_y=None; tabs.height=dp(44)
+        outer=BoxLayout(orientation='vertical',spacing=dp(5)); tabs=Spinner(text='Algemeen',values=['Algemeen','Radio','LinkedIn','Instagram','Concurrenten','Weighing Review','Live streaming','Weer','Vormgeving','Financieel','Logboek']); outer.add_widget(tabs); tabs.size_hint_y=None; tabs.height=dp(44)
         scroll=ScrollView(); outer.add_widget(scroll); panel=BoxLayout(orientation='vertical',size_hint_y=None,spacing=dp(6),padding=dp(8)); panel.bind(minimum_height=panel.setter('height')); scroll.add_widget(panel)
         def row(label,widget):
             r=BoxLayout(size_hint_y=None,height=dp(44)); r.add_widget(Label(text=label,font_size=sp(13))); r.add_widget(widget); panel.add_widget(r)
@@ -189,7 +192,25 @@ class Extended:
                 button('Nu verversen',lambda *_:(self.due.__setitem__(k,0),self.refresh_special())); panel.add_widget(Label(text=self.status.get(k,'Nog geen resultaat')[:400],size_hint_y=None,height=dp(100),text_size=(Window.width*.8,None)))
             elif tab=='Vormgeving':
                 title=TextInput(text=self.prefs['brand'],multiline=False); title.bind(text=lambda _,v:setpref('brand',v)); row('Titel',title)
-                choice('brand_scale','Titelgrootte (%)',[75,85,100,115,130]); choice('brand_color','Titelkleur',['Wit','Rood','Grijs']); choice('head_scale','Nieuwskop (%)',[75,85,100,115,130]); choice('body_scale','Artikeltekst (%)',[75,85,100,115,130]); choice('ticker_scale','Tickertekst (%)',[75,85,100,115,130]); choice('ticker_speed','Ticker snelheid',[35,50,65,85,110]); button('Fullscreen herstellen',self.immersive)
+                choice('article_chars','Max. tekens',[250,500,750,1000]); choice('brand_scale','Titelgrootte (%)',[75,85,100,115,130]); choice('brand_color','Titelkleur',['Wit','Rood','Grijs']); choice('head_scale','Nieuwskop (%)',[75,85,100,115,130]); choice('body_scale','Artikeltekst (%)',[75,85,100,115,130]); choice('ticker_scale','Tickertekst (%)',[75,85,100,115,130]); choice('ticker_speed','Ticker snelheid',[35,50,65,85,110]); button('Fullscreen herstellen',self.immersive)
+            elif tab=='Financieel':
+                switch('finance','Beurskoersen actief'); choice('finance_interval','Verversen (min)',[1,5,10,15]); choice('finance_every','Na nieuwsberichten',[1,2,3,5,10])
+                for symbol in list(self.prefs['finance_symbols']):
+                    remove=Button(text='Verwijderen')
+                    def delete(*_,sym=symbol):
+                        setpref('finance_symbols',[x for x in self.prefs['finance_symbols'] if x!=sym]); self.finance=[]; self.finance_due=0; render()
+                    remove.bind(on_release=delete); row(symbol,remove)
+                entry=TextInput(hint_text='Bijv. ASML.AS of BTC-USD',multiline=False); row('Nieuw symbool',entry)
+                def add(*_):
+                    symbol=entry.text.strip().upper()
+                    if symbol and symbol not in self.prefs['finance_symbols']:
+                        setpref('finance_symbols',self.prefs['finance_symbols']+[symbol]); self.finance_due=0; render(); self.refresh_finance()
+                button('Koers toevoegen',add)
+                def refresh(*_):
+                    self.finance_due=0; self.refresh_finance()
+                button('Koersen testen / vernieuwen',refresh)
+                status=Label(text=self.finance_status,size_hint_y=None,height=dp(140),text_size=(Window.width*.8,None)); panel.add_widget(status)
+                button('Status vernieuwen',lambda *_:setattr(status,'text',self.finance_status))
             elif tab=='Logboek':
                 try: log=(Path(self.user_data_dir)/'newsroom.log').read_text()[-8000:]
                 except Exception:log='Nog geen logboek'
@@ -203,6 +224,6 @@ class Extended:
                     try:status.text=self.start_web()
                     except Exception as e:status.text=str(e)
                 button('Start / vernieuw IP',start); button('Stop webserver',lambda *_:(self.stop_web(),setattr(status,'text','Gestopt')))
-        tabs.bind(text=render); render(); popup=Popup(title='Instellingen V7.4',content=outer,size_hint=(.96,.96)); close=Button(text='Terug naar nieuws',size_hint_y=None,height=dp(44)); outer.add_widget(close)
+        tabs.bind(text=render); render(); popup=Popup(title='Instellingen V7.5',content=outer,size_hint=(.96,.96)); close=Button(text='Terug naar nieuws',size_hint_y=None,height=dp(44)); outer.add_widget(close)
         def finish(*_):self.apply_logo(); self.layout(); self.update_qr(); popup.dismiss(); self.immersive()
         close.bind(on_release=finish); popup.open()
